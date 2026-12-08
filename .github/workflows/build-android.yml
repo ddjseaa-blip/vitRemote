@@ -32,18 +32,15 @@ jobs:
           set -euo pipefail
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-
           if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT" ]]; then
             echo "::error::Android SDK was not found."
             exit 1
           fi
 
           SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
-
           if [[ ! -x "$SDKMANAGER" ]]; then
             SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
           fi
-
           if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
             echo "::error::Android sdkmanager was not found."
             exit 1
@@ -52,8 +49,8 @@ jobs:
           echo "Android SDK: $SDK_ROOT"
           echo "SDK manager: $SDKMANAGER"
 
-          # Keep the sdkmanager exit code, but do not let yes receiving
-          # SIGPIPE after all prompts are answered fail the whole step.
+          # Accept SDK licences. sdkmanager may close the input after the
+          # final prompt; ignore yes receiving SIGPIPE, but preserve sdkmanager's status.
           set +o pipefail
           yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
           SDKMANAGER_STATUS=${PIPESTATUS[1]}
@@ -66,7 +63,27 @@ jobs:
 
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
-            "platforms;android-37"
+            "platforms;android-36"
+
+      - name: Set project compile and target SDK to installed API 36
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f app/build.gradle.kts
+
+          # This project currently declares API 37. API 37 is not available
+          # in the runner's SDK package repository, so align this CI build to API 36.
+          sed -i \
+            -e 's/compileSdk[[:space:]]*=[[:space:]]*37/compileSdk = 36/' \
+            -e 's/targetSdk[[:space:]]*=[[:space:]]*37/targetSdk = 36/' \
+            app/build.gradle.kts
+
+          grep -nE 'compileSdk|targetSdk' app/build.gradle.kts
+
+          if grep -Eq 'compileSdk[[:space:]]*=[[:space:]]*37|targetSdk[[:space:]]*=[[:space:]]*37' app/build.gradle.kts; then
+            echo "::error::API 37 declaration remains; please check app/build.gradle.kts syntax."
+            exit 1
+          fi
 
       - name: Validate Gradle wrapper
         shell: bash
