@@ -15,13 +15,9 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
-import android.media.ImageReader
-import android.graphics.PixelFormat
-import android.graphics.Bitmap
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
-import android.os.Looper
 import android.os.HandlerThread
 import android.os.IBinder
 import android.view.Surface
@@ -58,9 +54,6 @@ class CaptureService : Service() {
     private var display: VirtualDisplay? = null
     private var codec: MediaCodec? = null
     private var surface: Surface? = null
-    private var ocrReader: ImageReader? = null
-    private var ocrDisplay: VirtualDisplay? = null
-    private var ocrInProgress = false
 
     // Requested stream (all accessed on h)
     private var wantW = 0
@@ -136,63 +129,7 @@ class CaptureService : Service() {
         try { codec?.setParameters(Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0) }) } catch (_: Exception) {}
     }
 
-    /** Capture one still frame from the already user-approved MediaProjection session. */
-    fun captureStill(callback: (Bitmap?) -> Unit) = h.post {
-        val p = projection
-        if (p == null || ocrInProgress) { Handler(Looper.getMainLooper()).post { callback(null) }; return@post }
-        ocrInProgress = true
-        try {
-            val dm = android.util.DisplayMetrics()
-            @Suppress("DEPRECATION")
-            (getSystemService(WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.getRealMetrics(dm)
-            val width = dm.widthPixels.coerceAtLeast(1)
-            val height = dm.heightPixels.coerceAtLeast(1)
-            val reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
-            ocrReader = reader
-            reader.setOnImageAvailableListener({ r ->
-                var bitmap: Bitmap? = null
-                try {
-                    val image = r.acquireLatestImage()
-                    if (image != null) {
-                        val plane = image.planes[0]
-                        val pixelStride = plane.pixelStride
-                        val rowStride = plane.rowStride
-                        val paddedWidth = rowStride / pixelStride
-                        val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
-                        padded.copyPixelsFromBuffer(plane.buffer)
-                        bitmap = if (paddedWidth == width) padded else Bitmap.createBitmap(padded, 0, 0, width, height).also { padded.recycle() }
-                        image.close()
-                    }
-                } catch (_: Exception) { }
-                ocrDisplay?.release(); ocrDisplay = null
-                try { r.close() } catch (_: Exception) {}
-                ocrReader = null
-                ocrInProgress = false
-                Handler(Looper.getMainLooper()).post { callback(bitmap) }
-            }, h)
-            ocrDisplay = p.createVirtualDisplay("vitremote-apppilot-ocr", width, height, dm.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, h)
-            h.postDelayed({
-                if (ocrInProgress) {
-                    ocrInProgress = false
-                    ocrDisplay?.release(); ocrDisplay = null
-                    try { ocrReader?.close() } catch (_: Exception) {}
-                    ocrReader = null
-                    Handler(Looper.getMainLooper()).post { callback(null) }
-                }
-            }, 2500)
-        } catch (_: Exception) {
-            ocrInProgress = false
-            ocrDisplay?.release(); ocrDisplay = null
-            try { ocrReader?.close() } catch (_: Exception) {}
-            ocrReader = null
-            Handler(Looper.getMainLooper()).post { callback(null) }
-        }
-    }
-
     private fun release() {
-        ocrDisplay?.release(); ocrDisplay = null
-        try { ocrReader?.close() } catch (_: Exception) {}; ocrReader = null; ocrInProgress = false
         display?.release(); display = null
         try { codec?.stop() } catch (_: Exception) {}
         codec?.release(); codec = null

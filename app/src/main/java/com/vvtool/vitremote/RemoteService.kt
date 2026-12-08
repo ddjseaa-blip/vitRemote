@@ -37,7 +37,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     }
 
     private var server: WebServer? = null
-    internal var appPilotController: AppPilotController? = null
     private lateinit var prefs: Prefs
     private val main = Handler(Looper.getMainLooper())
     private val capThread = HandlerThread("vit-cap").apply { start() }
@@ -60,18 +59,15 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     override fun onServiceConnected() {
         instance = this
         prefs = Prefs(this)
-        try { appPilotController = AppPilotController(this) } catch (e: Exception) { lastError = "AppPilot init: ${e.message}" }
         applyConfig()
     }
 
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) { appPilotController?.onAccessibilityEvent(e) }
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
         stopServer()
-        appPilotController?.destroy()
-        appPilotController = null
         capThread.quitSafely()
         main.removeCallbacksAndMessages(null)
         // On rebind the new instance may be assigned before the old one is destroyed
@@ -202,13 +198,6 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
             else -> -1
         }
         if (id < 0 || !performGlobalAction(id)) err(c, "Not supported on this device: $a")
-    }
-
-    /** Pixel-coordinate tap used by AppPilot text automation. */
-    fun tapAt(x: Float, y: Float) {
-        val path = Path().apply { moveTo(x, y) }
-        val stroke = GestureDescription.StrokeDescription(path, 0, 80)
-        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, main)
     }
 
     /** Coordinates are on a 0..10000 scale of the screen width/height. */

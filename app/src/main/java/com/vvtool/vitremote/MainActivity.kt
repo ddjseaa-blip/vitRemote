@@ -103,6 +103,18 @@ class MainActivity : AppCompatActivity() {
             false
         }
         port.setOnFocusChangeListener { v, has -> if (!has) savePort(v as EditText) }
+
+        // Ask for fresh, explicit MediaProjection consent on every fresh app launch.
+        // Android owns this dialog; the user must approve it on the device.
+        if (savedInstanceState == null) {
+            window.decorView.post {
+                if (!isFinishing && !isDestroyed) {
+                    // A previous capture session cannot be reused as a new launch's consent.
+                    CaptureService.stop(this)
+                    startActivity(Intent(this, ProjectionActivity::class.java))
+                }
+            }
+        }
     }
 
     override fun onResume() { super.onResume(); ui.post(tick) }

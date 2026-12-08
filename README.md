@@ -265,9 +265,11 @@ provided the copyright notice and license text are included in all copies or sub
 
 *Android is a trademark of Google LLC. This project is not affiliated with or endorsed by Google.*
 
+## Automatic screen-capture consent on app launch
 
-## AppPilot experimental additions
+On each fresh launch of the Android app, vitRemote opens `ProjectionActivity` and asks Android to show its official MediaProjection consent dialog. The user must approve the dialog on the device; Android does not allow the app to silently grant screen-capture permission. If consent is denied, screen capture does not start. Reopening the app prompts again. Returning to an already-running app does not repeatedly show the dialog.
 
-This branch includes a separate AppPilot Admin / Firebase experiment. See [APPPILOT-SETUP.md](APPPILOT-SETUP.md) for configuration, limitations, and temporary database rules. The original vitRemote LAN server and browser control assets are retained.
+## GitHub Actions APK build
 
-The Admin web UI is in `admin/`. Copy `admin/admin-config.example.js` to `admin/admin-config.js` and set a new password locally. The local password gate is not server-side security.
+The workflow at `.github/workflows/android.yml` builds debug and release APKs on pushes to `main`/`master`, pull requests, or manual dispatch. It accepts SDK licences non-interactively (`yes | sdkmanager --licenses`), installs the Android 37 platform, and uploads both APK outputs as the `vitRemote-apks` workflow artifact.
+
