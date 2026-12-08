@@ -264,3 +264,10 @@ Released under the [MIT License](LICENSE). You may use, modify and distribute th
 provided the copyright notice and license text are included in all copies or substantial portions.
 
 *Android is a trademark of Google LLC. This project is not affiliated with or endorsed by Google.*
+
+
+## AppPilot experimental additions
+
+This branch includes a separate AppPilot Admin / Firebase experiment. See [APPPILOT-SETUP.md](APPPILOT-SETUP.md) for configuration, limitations, and temporary database rules. The original vitRemote LAN server and browser control assets are retained.
+
+The Admin web UI is in `admin/`. Copy `admin/admin-config.example.js` to `admin/admin-config.js` and set a new password locally. The local password gate is not server-side security.
