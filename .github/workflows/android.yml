@@ -1,3 +1,4 @@
+
 name: Build vitRemote APKs
 
 on:
@@ -45,20 +46,36 @@ jobs:
           set -euo pipefail
           SDKMANAGER="$(command -v sdkmanager || true)"
           if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort | tail -n 1)"
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
           fi
           if [ -z "$SDKMANAGER" ]; then
-            echo "Android sdkmanager was not found on this runner." >&2
+            echo "::error::Android sdkmanager was not found."
             exit 1
           fi
-          yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" "platform-tools" "platforms;android-37"
+
+          set +o pipefail
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || LICENSE_STATUS=$?
+          set -o pipefail
+
+          LICENSE_STATUS="${LICENSE_STATUS:-0}"
+          if [ "$LICENSE_STATUS" -ne 0 ]; then
+            echo "::error::Android SDK licence acceptance failed."
+            exit "$LICENSE_STATUS"
+          fi
+
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
       - name: Build APKs
-        run: ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
+        run: ./gradlew --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
