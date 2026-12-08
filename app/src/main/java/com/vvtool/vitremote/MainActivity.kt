@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
             setOnCheckedChangeListener { _, on -> prefs.enabled = on; restart() }
         }
         findViewById<MaterialButton>(R.id.btnPin).setOnClickListener { prefs.newPin(); restart() }
+        findViewById<MaterialButton>(R.id.btnAppPilot).setOnClickListener { startActivity(Intent(this, AppPilotSettingsActivity::class.java)) }
 
         findViewById<TextView>(R.id.url).setOnClickListener {
             (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)

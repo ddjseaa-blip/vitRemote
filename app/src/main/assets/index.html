@@ -39,7 +39,7 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 .seg button:first-child{border-left:0}
 .seg button.on{background:var(--pc);color:var(--on-pc)}
 .seg .ms{font-size:16px;display:none}.seg .on .ms{display:inline}
-.card{background:var(--s1);border-radius:20px;padding:6px 16px;overflow:auto;min-height:0}
+.apbox{background:var(--s1);border-radius:16px;padding:12px;display:grid;grid-template-columns:1fr 1fr;gap:6px}.apbox input{grid-column:1/-1;min-width:0;height:36px;border:1px solid var(--outline);border-radius:8px;background:var(--bg);color:var(--on);padding:0 10px}.apbox button{background:var(--pc);color:var(--on-pc);border-radius:8px;padding:8px 4px;font-size:12px}.card{background:var(--s1);border-radius:20px;padding:6px 16px;overflow:auto;min-height:0}
 .li{display:flex;gap:14px;align-items:center;padding:8px 0}
 .li .ms{color:var(--primary);font-size:20px}
 .li div{min-width:0;flex:1}
@@ -49,7 +49,7 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 .kb{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--var);padding:0 4px}
 .kb.on{color:var(--primary)}
 #stat{font-size:11px;color:var(--var);height:14px;white-space:nowrap}
-@media (max-width:760px){.panel{display:none}.app{padding:12px}}
+@media (max-width:760px){html,body{overflow:auto}.app{height:auto;min-height:100%;overflow:visible;flex-direction:column;align-items:center;justify-content:flex-start;padding:12px;gap:16px}.phone{height:62vh;min-height:360px;max-width:100%}.col{height:100%}#scr{height:calc(100% - 82px);max-width:42vw}.panel{display:flex;width:min(100%,420px);height:auto;min-height:0}.card{max-height:180px}.apbox{grid-template-columns:1fr 1fr}}
 #login{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9}
 .dialog{background:var(--s2);border-radius:28px;padding:24px;width:min(320px,90vw);text-align:center}
 .dialog h2{font-size:22px;font-weight:400;margin:10px 0 18px}
@@ -93,6 +93,14 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
   <div class="seg" id="seg"><button data-q="auto"><span class="ms">check</span>Auto</button><button data-q="low"><span class="ms">check</span>Low</button><button data-q="med"><span class="ms">check</span>Medium</button><button data-q="high"><span class="ms">check</span>High</button></div>
   <a id="fast" class="kb" style="display:none;text-decoration:none;color:var(--primary)"><span class="ms">bolt</span><span>Switch to low-latency mode (HTTPS)</span></a>
   <div class="kb" id="kb"><span class="ms">keyboard</span><span>Type anywhere to send text</span></div>
+  <div style="font-weight:500">AppPilot remote commands</div>
+  <div class="apbox">
+   <input id="aparg" placeholder="Text to find / tap / package name">
+   <button onclick="ap('SCRAPE')">SCRAPE</button><button onclick="ap('FIND',arg())">FIND</button>
+   <button onclick="ap('TAP',arg())">TAP TEXT</button><button onclick="ap('SCROLL','forward')">SCROLL DOWN</button>
+   <button onclick="ap('SCROLL','back')">SCROLL UP</button><button onclick="ap('WAIT','1000')">WAIT 1 SEC</button>
+   <button onclick="ap('OPEN',arg())">OPEN APP</button><button onclick="ap('CLOSE')">CLOSE / HOME</button>
+  </div>
   <div class="card" id="info"></div>
  </div>
 </div>
@@ -105,6 +113,8 @@ let ws,retry=0,timer,info={},q=localStorage.q||'auto',sent='',frames=0,bytes=0,l
 const snack=m=>{const s=$('snack');s.textContent=m;s.classList.add('show');clearTimeout(s._h);s._h=setTimeout(()=>s.classList.remove('show'),2500)};
 const send=m=>{if(ws&&ws.readyState==1)ws.send(m)};
 const a=x=>send('a:'+x);
+const arg=()=>$('aparg').value.trim();
+const ap=(cmd,value='')=>{send('AP:'+cmd+(value!==''?':'+value:''));snack('Sent '+cmd)};
 
 /* ================= Minimal H.264 -> fragmented MP4 muxer for MSE ================= */
 const U=a=>new Uint8Array(a),u32=n=>[n>>>24&255,n>>>16&255,n>>>8&255,n&255],str=s=>[...s].map(c=>c.charCodeAt(0)),Z=n=>new Array(n).fill(0);

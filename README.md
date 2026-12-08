@@ -271,5 +271,27 @@ On each fresh launch of the Android app, vitRemote opens `ProjectionActivity` an
 
 ## GitHub Actions APK build
 
-The workflow at `.github/workflows/android.yml` builds debug and release APKs on pushes to `main`/`master`, pull requests, or manual dispatch. It accepts SDK licences non-interactively (`yes | sdkmanager --licenses`), installs the Android 37 platform, and uploads both APK outputs as the `vitRemote-apks` workflow artifact.
+Use `.github/workflows/build-android.yml` to build the debug APK with Android API 36. The workflow installs the required SDK platform, uses Java 17, and uploads `app-debug.apk` as a workflow artifact. Firebase dependencies are resolved by Gradle during this build.
 
+## AppPilot features and Firebase connection
+
+The update adds three independent package targets:
+
+1. **Feature 1 — App detection:** when the selected installed app enters the foreground, vitRemote opens its separate AppPilot Activity.
+2. **Feature 2 — Accessibility automation:** `SCRAPE`, `FIND`, `TAP`, `SCROLL`, and `WAIT` operate on the selected Feature 2 app when it is foreground. SCRAPE reads accessibility-exposed text; it is not OCR.
+3. **Feature 3 — Remote app controls:** `OPEN` launches the separately selected Feature 3 app; `CLOSE` returns to Android Home and does not force-stop the app.
+
+The three package selections are stored independently and can be set from the Firebase AppPilot Admin dashboard. Launchable installed-app names and package IDs are registered with the device record.
+
+### Separate connection systems
+
+- **New AppPilot features:** use Firebase Realtime Database. After vitRemote is installed and its Accessibility Service is enabled, the device registers automatically. No PIN or pairing code is used for AppPilot.
+- **Original vitRemote functions:** continue to use the existing local HTTPS/WebSocket connection and PIN. This Firebase integration does not replace that system.
+
+The Android Firebase configuration is at `app/google-services.json`; the Google Services Gradle plugin and Firebase Realtime Database SDK are enabled. The admin dashboard is `admin/index.html`.
+
+**Security warning:** no-login/no-pairing mode requires unauthenticated database access. If you enable public read/write rules for the `apppilot` branch, anyone who discovers that branch may read device information and send commands. This is suitable only for a temporary private test, not production. Read `admin/README.md` before changing Firebase Security Rules.
+
+### MediaProjection consent
+
+On each fresh app launch, vitRemote opens Android's official MediaProjection consent dialog. The device user must approve it. Android does not allow the app or Firebase admin to silently grant screen-capture permission. Screen sharing for the original vitRemote system remains on its existing local connection.

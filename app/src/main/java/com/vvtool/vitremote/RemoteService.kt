@@ -37,6 +37,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     }
 
     private var server: WebServer? = null
+    private var firebaseBridge: AppPilotFirebaseBridge? = null
     private lateinit var prefs: Prefs
     private val main = Handler(Looper.getMainLooper())
     private val capThread = HandlerThread("vit-cap").apply { start() }
@@ -60,14 +61,43 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         instance = this
         prefs = Prefs(this)
         applyConfig()
+        try {
+            firebaseBridge?.stop()
+            firebaseBridge = AppPilotFirebaseBridge(this) { command, argument, complete ->
+                main.post { executeAppPilotCommand("$command:$argument", complete) }
+            }.also { it.start() }
+        } catch (e: Exception) {
+            lastError = "AppPilot Firebase: ${e.message}"
+            android.util.Log.e("AppPilotFirebase", "Firebase startup failed", e)
+        }
     }
 
-    override fun onAccessibilityEvent(e: AccessibilityEvent?) {}
+    @Volatile private var lastDetectedPackage = ""
+    @Volatile private var lastDetectedAt = 0L
+
+    override fun onAccessibilityEvent(e: AccessibilityEvent?) {
+        if (e?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = e.packageName?.toString() ?: return
+        val target = AppPilotPrefs.detectionTarget(this)
+        if (target.isBlank() || pkg != target || pkg == packageName) return
+        val now = SystemClock.elapsedRealtime()
+        if (pkg == lastDetectedPackage && now - lastDetectedAt < 5000) return
+        lastDetectedPackage = pkg
+        lastDetectedAt = now
+        main.post {
+            try {
+                startActivity(Intent(this, AppPilotActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                notifyAll("apppilot", "Detected selected app: $pkg")
+            } catch (ex: Exception) { notifyAll("err", "Could not open AppPilot screen: ${ex.message}") }
+        }
+    }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
         stopServer()
+        firebaseBridge?.stop()
+        firebaseBridge = null
         capThread.quitSafely()
         main.removeCallbacksAndMessages(null)
         // On rebind the new instance may be assigned before the old one is destroyed
@@ -92,6 +122,10 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         }
     }
 
+    fun syncAppPilotTargetsToFirebase() {
+        firebaseBridge?.syncTargetsFromPhone()
+    }
+
     private fun stopServer() {
         server?.stop()
         server = null
@@ -112,6 +146,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         if (msg.isEmpty()) return
         val arg = if (msg.length > 2) msg.substring(2) else ""
         try {
+            if (msg.startsWith("AP:")) { handleAppPilotCommand(c, msg.substring(3)); return }
             if (msg[0] in "atlse") typedText = null // focus/content may change
             when (msg[0]) {
                 'a' -> globalAct(c, arg)
@@ -150,6 +185,85 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         } catch (e: Exception) {
             err(c, e.message ?: e.toString())
         }
+    }
+
+    private fun handleAppPilotCommand(c: WebServer.Client, raw: String) {
+        val command = raw.substringBefore(':').trim().uppercase()
+        executeAppPilotCommand(raw) { ok, message ->
+            c.send(DeviceInfo.toJson(mapOf("t" to "apppilot_result", "command" to command, "ok" to ok, "message" to message)))
+        }
+    }
+
+    /** Shared executor used by the original local WebSocket and the Firebase AppPilot channel. */
+    private fun executeAppPilotCommand(raw: String, result: (Boolean, String) -> Unit) {
+        val command = raw.substringBefore(':').trim().uppercase()
+        val arg = raw.substringAfter(':', "").trim()
+        if (command in setOf("FIND", "TAP", "SCROLL", "WAIT", "SCRAPE")) {
+            val expected = AppPilotPrefs.automationTarget(this)
+            val active = rootInActiveWindow?.packageName?.toString().orEmpty()
+            if (expected.isBlank()) {
+                result(false, "No automation app selected for Feature 2")
+                return
+            }
+            if (active != expected) {
+                result(false, "Feature 2 target is $expected, but the active app is $active. Open the selected app first.")
+                return
+            }
+        }
+        when (command) {
+            "OPEN" -> {
+                val pkg = AppPilotPrefs.remoteTarget(this)
+                if (pkg.isBlank()) { result(false, "No Feature 3 app selected in AppPilot Admin"); return }
+                val launch = packageManager.getLaunchIntentForPackage(pkg)
+                if (launch == null) result(false, "No launchable app for Feature 3 package: $pkg")
+                else { launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); startActivity(launch); result(true, "Opened Feature 3 app: $pkg") }
+            }
+            "CLOSE" -> { performGlobalAction(GLOBAL_ACTION_HOME); result(true, "Returned to Home; app was not force-stopped") }
+            "FIND" -> {
+                val nodes = rootInActiveWindow?.findAccessibilityNodeInfosByText(arg)
+                val found = nodes?.firstOrNull()
+                result(found != null, if (found == null) "Text not found: $arg" else "Found: ${found.text ?: found.contentDescription ?: arg}")
+            }
+            "TAP" -> {
+                val nodes = rootInActiveWindow?.findAccessibilityNodeInfosByText(arg)
+                var node = nodes?.firstOrNull()
+                while (node != null && !node.isClickable) node = node.parent
+                val ok = node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+                result(ok, if (ok) "Tapped: $arg" else "Could not tap matching text: $arg")
+            }
+            "SCROLL" -> {
+                val forward = !arg.equals("back", true) && !arg.equals("up", true)
+                val root = rootInActiveWindow
+                val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+                val ok = root?.performAction(action) == true || scrollFirst(root, action)
+                result(ok, if (ok) "Scroll requested" else "No scrollable view found")
+            }
+            "WAIT" -> {
+                val ms = (arg.toLongOrNull() ?: 1000L).coerceIn(0, 30000)
+                main.postDelayed({ result(true, "Waited ${ms}ms") }, ms)
+            }
+            "SCRAPE" -> {
+                val collected = ArrayList<String>()
+                collectText(rootInActiveWindow, collected, 0)
+                val out = collected.distinct().take(120).joinToString(" | ").take(6000)
+                result(true, if (out.isBlank()) "No accessible text found on this screen" else out)
+            }
+            else -> result(false, "Unknown AppPilot command: $command")
+        }
+    }
+
+    private fun scrollFirst(node: AccessibilityNodeInfo?, action: Int): Boolean {
+        if (node == null) return false
+        if (node.isScrollable && node.performAction(action)) return true
+        for (i in 0 until node.childCount) if (scrollFirst(node.getChild(i), action)) return true
+        return false
+    }
+
+    private fun collectText(node: AccessibilityNodeInfo?, out: MutableList<String>, depth: Int) {
+        if (node == null || depth > 30 || out.size >= 200) return
+        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { out.add(it) }
+        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { out.add(it) }
+        for (i in 0 until node.childCount) collectText(node.getChild(i), out, depth + 1)
     }
 
     private fun nums(s: String) = s.split(',').map { it.trim().toInt() }

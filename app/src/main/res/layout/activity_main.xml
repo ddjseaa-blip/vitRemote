@@ -219,6 +219,15 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- AppPilot -->
+        <TextView style="@style/Section" android:text="AppPilot features" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAppPilot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="8dp"
+            android:text="Configure AppPilot / selected app" />
+
         <!-- Device -->
         <TextView
             style="@style/Section"
