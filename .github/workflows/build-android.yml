@@ -14,9 +14,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
-      - name: Checkout
+      - name: Checkout source
         uses: actions/checkout@v5
 
       - name: Set up Java 17
@@ -26,42 +27,54 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Set up Android SDK and accept licenses
+      - name: Install Android SDK packages and accept licenses
         shell: bash
         run: |
           set -euo pipefail
 
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
 
-          if [ -z "$SDK_ROOT" ]; then
-            echo "Android SDK path was not found."
+          if [[ -z "$SDK_ROOT" || ! -d "$SDK_ROOT" ]]; then
+            echo "::error::Android SDK was not found."
             exit 1
           fi
 
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
 
-          if [ -z "$SDKMANAGER" ]; then
-            echo "Android SDK manager was not found."
+          if [[ ! -x "$SDKMANAGER" ]]; then
+            SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+          fi
+
+          if [[ -z "$SDKMANAGER" || ! -x "$SDKMANAGER" ]]; then
+            echo "::error::Android sdkmanager was not found."
             exit 1
           fi
 
-          echo "Using SDK manager: $SDKMANAGER"
+          echo "Android SDK: $SDK_ROOT"
+          echo "SDK manager: $SDKMANAGER"
 
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses
+          # Avoid the broken-pipe failure caused by yes | sdkmanager.
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses < <(yes)
 
           "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
             "platform-tools" \
             "platforms;android-37"
 
-      - name: Make Gradle wrapper executable
-        run: chmod +x ./gradlew
+      - name: Validate Gradle wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f gradlew
+          test -f gradle/wrapper/gradle-wrapper.jar
+          chmod +x gradlew
 
       - name: Build debug APK
-        run: ./gradlew --no-daemon --stacktrace assembleDebug
+        run: ./gradlew --no-daemon --stacktrace --warning-mode all :app:assembleDebug
 
-      - name: Upload APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: vitRemote-AppPilot-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
