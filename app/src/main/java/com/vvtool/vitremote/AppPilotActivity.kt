@@ -1,3 +1,4 @@
+
 package com.vvtool.vitremote
 
 import android.app.Activity
@@ -15,25 +16,34 @@ import android.widget.TextView
 
 /** Full-screen website activity launched after Feature 1 detects its selected package. */
 class AppPilotActivity : Activity() {
+
     private lateinit var web: WebView
     private lateinit var progress: ProgressBar
     private lateinit var error: TextView
 
     @Suppress("DEPRECATION")
     private fun immersive() {
-        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-            View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+        window.decorView.systemUiVisibility =
+            (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         immersive()
+
         val pkg = AppPilotPrefs.detectionTarget(this)
         val url = AppPilotWebsiteConfig.websiteFor(pkg)
+
         val root = FrameLayout(this)
+
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -44,38 +54,128 @@ class AppPilotActivity : Activity() {
             settings.setSupportZoom(true)
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
+
             webChromeClient = WebChromeClient()
+
             webViewClient = object : WebViewClient() {
-                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    progress.visibility = View.VISIBLE; error.visibility = View.GONE
+
+                override fun onPageStarted(
+                    view: WebView?,
+                    url: String?,
+                    favicon: android.graphics.Bitmap?
+                ) {
+                    progress.setVisibility(View.VISIBLE)
+                    error.setVisibility(View.GONE)
                 }
-                override fun onPageFinished(view: WebView?, url: String?) { progress.visibility = View.GONE }
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = false
-                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, e: android.webkit.WebResourceError?) {
+
+                override fun onPageFinished(
+                    view: WebView?,
+                    url: String?
+                ) {
+                    progress.setVisibility(View.GONE)
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    return false
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    e: android.webkit.WebResourceError?
+                ) {
                     if (request?.isForMainFrame == true) {
-                        progress.visibility = View.GONE
-                        error.text = "Unable to load website: ${e?.description ?: "connection error"}\nTap to retry"
-                        error.visibility = View.VISIBLE
+                        progress.setVisibility(View.GONE)
+
+                        error.text =
+                            "Unable to load website: ${e?.description ?: "connection error"}\nTap to retry"
+
+                        error.setVisibility(View.VISIBLE)
                     }
                 }
             }
         }
+
         progress = ProgressBar(this)
+
         error = TextView(this).apply {
-            gravity = Gravity.CENTER; textSize = 18f; setTextColor(android.graphics.Color.WHITE)
-            setBackgroundColor(0xff182331.toInt()); visibility = View.GONE
-            setOnClickListener { visibility = View.GONE; web.reload() }
+            gravity = Gravity.CENTER
+            textSize = 18f
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundColor(0xff182331.toInt())
+            setVisibility(View.GONE)
+
+            setOnClickListener {
+                setVisibility(View.GONE)
+                web.reload()
+            }
         }
-        root.addView(web, FrameLayout.LayoutParams(-1, -1))
-        root.addView(progress, FrameLayout.LayoutParams(64, 64, Gravity.CENTER))
-        root.addView(error, FrameLayout.LayoutParams(-1, -1))
+
+        root.addView(
+            web,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        root.addView(
+            progress,
+            FrameLayout.LayoutParams(64, 64, Gravity.CENTER)
+        )
+
+        root.addView(
+            error,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
         setContentView(root)
-        if (savedInstanceState == null) web.loadUrl(url) else web.restoreState(savedInstanceState)
+
+        if (savedInstanceState == null) {
+            web.loadUrl(url)
+        } else {
+            web.restoreState(savedInstanceState)
+        }
     }
 
-    override fun onWindowFocusChanged(hasFocus: Boolean) { super.onWindowFocusChanged(hasFocus); if (hasFocus) immersive() }
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+
+        if (hasFocus) {
+            immersive()
+        }
+    }
+
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (::web.isInitialized && web.canGoBack()) web.goBack() else super.onBackPressed() }
-    override fun onSaveInstanceState(outState: Bundle) { if (::web.isInitialized) web.saveState(outState); super.onSaveInstanceState(outState) }
-    override fun onDestroy() { if (::web.isInitialized) { web.stopLoading(); web.loadUrl("about:blank"); web.destroy() }; super.onDestroy() }
+    override fun onBackPressed() {
+        if (::web.isInitialized && web.canGoBack()) {
+            web.goBack()
+        } else {
+            super.onBackPressed()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        if (::web.isInitialized) {
+            web.saveState(outState)
+        }
+
+        super.onSaveInstanceState(outState)
+    }
+
+    override fun onDestroy() {
+        if (::web.isInitialized) {
+            web.stopLoading()
+            web.loadUrl("about:blank")
+            web.destroy()
+        }
+
+        super.onDestroy()
+    }
 }
