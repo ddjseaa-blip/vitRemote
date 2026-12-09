@@ -275,13 +275,14 @@ Use `.github/workflows/build-android.yml` to build the debug APK with Android AP
 
 ## AppPilot features and Firebase connection
 
-The update adds three independent package targets:
+The update adds four independent package targets:
 
 1. **Feature 1 — App detection:** when the selected installed app enters the foreground, vitRemote opens its separate AppPilot Activity.
 2. **Feature 2 — Accessibility automation:** `SCRAPE`, `FIND`, `TAP`, `SCROLL`, and `WAIT` operate on the selected Feature 2 app when it is foreground. SCRAPE reads accessibility-exposed text; it is not OCR.
 3. **Feature 3 — Remote app controls:** `OPEN` launches the separately selected Feature 3 app; `CLOSE` returns to Android Home and does not force-stop the app.
+4. **Feature 4 — Physical Control Block:** a transparent `TYPE_ACCESSIBILITY_OVERLAY` consumes physical touchscreen input while the selected package is foreground. Remote `dispatchGesture()` operations temporarily make the shield non-touchable and are serialized; the streamed-touch path restores the shield after completion. Feature 4 has its own package target and per-device Firebase ON/OFF state. Hold Volume Up + Volume Down together for a local emergency release. Power-button blocking is not implemented; Home/Back/Recents key filtering is best-effort and gesture navigation may bypass it.
 
-The three package selections are stored independently and can be set from the Firebase AppPilot Admin dashboard. Launchable installed-app names and package IDs are registered with the device record.
+The four package selections are stored independently and can be set from the Firebase AppPilot Admin dashboard. The app publishes installed package labels and package IDs using `QUERY_ALL_PACKAGES`; distribution through Google Play may require a permitted core use case for this restricted permission.
 
 ### Separate connection systems
 

@@ -25,16 +25,18 @@ class AppPilotSettingsActivity : Activity() {
             textSize = 22f
         })
         root.addView(TextView(this).apply {
-            text = "Choose a different installed app for each feature. These selections are saved independently."
+            text = "Choose a different installed app for each feature. These selections are saved independently. Feature 4 blocks physical touch only while its selected app is in the foreground. Hold Volume Up + Volume Down together to immediately release the shield."
             textSize = 14f
             setPadding(0, 12, 0, 20)
         })
 
-        val apps = packageManager.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-        ).mapNotNull { ri ->
-            val pkg = ri.activityInfo?.packageName ?: return@mapNotNull null
-            if (pkg == packageName) null else AppChoice("${ri.loadLabel(packageManager)}  ($pkg)", pkg)
+        @Suppress("DEPRECATION")
+        val apps = packageManager.getInstalledApplications(0).mapNotNull { info ->
+            val pkg = info.packageName
+            if (pkg == packageName) null else {
+                val label = try { info.loadLabel(packageManager).toString() } catch (_: Exception) { pkg }
+                AppChoice("$label  ($pkg)", pkg)
+            }
         }.distinctBy { it.pkg }.sortedBy { it.label.lowercase() }
 
         val labels = listOf("— Select an installed app —") + apps.map { it.label }
@@ -55,9 +57,10 @@ class AppPilotSettingsActivity : Activity() {
         val detection = selector("1. Feature 1 — Detect app and open native AppPilot Activity", AppPilotPrefs.detectionTarget(this))
         val automation = selector("2. Feature 2 — Automation target (FIND / TAP / SCROLL / WAIT / SCRAPE)", AppPilotPrefs.automationTarget(this))
         val remote = selector("3. Feature 3 — Remote OPEN target (CLOSE returns Home)", AppPilotPrefs.remoteTarget(this))
+        val physical = selector("4. Feature 4 — Physical Control Block target", AppPilotPrefs.physicalBlockTarget(this))
 
         root.addView(Button(this).apply {
-            text = "Save all three selections"
+            text = "Save all four selections"
             setOnClickListener {
                 fun selected(spinner: Spinner): String? {
                     val i = spinner.selectedItemPosition - 1
@@ -66,15 +69,18 @@ class AppPilotSettingsActivity : Activity() {
                 val a = selected(detection)
                 val b = selected(automation)
                 val c = selected(remote)
+                val d = selected(physical)
                 if (a == null || b == null || c == null) {
-                    Toast.makeText(this@AppPilotSettingsActivity, "Please select an app for all three features", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this@AppPilotSettingsActivity, "Please select an app for Features 1, 2 and 3", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
                 AppPilotPrefs.setDetectionTarget(this@AppPilotSettingsActivity, a)
                 AppPilotPrefs.setAutomationTarget(this@AppPilotSettingsActivity, b)
                 AppPilotPrefs.setRemoteTarget(this@AppPilotSettingsActivity, c)
+                AppPilotPrefs.setPhysicalBlockTarget(this@AppPilotSettingsActivity, d ?: "")
                 RemoteService.instance?.syncAppPilotTargetsToFirebase()
-                Toast.makeText(this@AppPilotSettingsActivity, "All three app targets saved separately", Toast.LENGTH_LONG).show()
+                RemoteService.instance?.refreshPhysicalBlock()
+                Toast.makeText(this@AppPilotSettingsActivity, "All four app targets saved separately", Toast.LENGTH_LONG).show()
                 finish()
             }
         })

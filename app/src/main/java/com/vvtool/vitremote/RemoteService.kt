@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
+import android.graphics.Color
+import android.graphics.PixelFormat
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
@@ -15,9 +17,13 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Display
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.io.ByteArrayOutputStream
+import java.util.ArrayDeque
 import java.util.zip.CRC32
 
 class RemoteService : AccessibilityService(), WebServer.Listener {
@@ -50,6 +56,16 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private var lastConsentAsk = 0L
     private val startedAt = SystemClock.elapsedRealtime()
 
+    // Feature 4: a transparent accessibility overlay consumes physical touches only
+    // while the selected third-party app is the foreground window.
+    private var shieldView: View? = null
+    private var shieldParams: WindowManager.LayoutParams? = null
+    @Volatile private var foregroundPackage = ""
+    private val remoteGestureQueue = ArrayDeque<GestureDescription>()
+    private var remoteGestureInFlight = false
+    private var volumeUpHeld = false
+    private var volumeDownHeld = false
+
     // Accessibility screenshot loop state (only touched on the cap thread)
     private var capturing = false
     private val fullWaiters = ArrayList<WebServer.Client>()
@@ -76,25 +92,65 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     @Volatile private var lastDetectedAt = 0L
 
     override fun onAccessibilityEvent(e: AccessibilityEvent?) {
-        if (e?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = e.packageName?.toString() ?: return
+        if (e == null) return
+        val eventPkg = e.packageName?.toString().orEmpty()
+        val activePkg = rootInActiveWindow?.packageName?.toString()?.takeIf { it.isNotBlank() } ?: eventPkg
+        if (activePkg.isNotBlank()) {
+            foregroundPackage = activePkg
+            main.post { updatePhysicalShield(activePkg) }
+        }
+        if (e.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        if (eventPkg.isBlank()) return
         val target = AppPilotPrefs.detectionTarget(this)
-        if (target.isBlank() || pkg != target || pkg == packageName) return
+        if (target.isBlank() || eventPkg != target || eventPkg == packageName) return
         val now = SystemClock.elapsedRealtime()
-        if (pkg == lastDetectedPackage && now - lastDetectedAt < 5000) return
-        lastDetectedPackage = pkg
+        if (eventPkg == lastDetectedPackage && now - lastDetectedAt < 5000) return
+        lastDetectedPackage = eventPkg
         lastDetectedAt = now
         main.post {
             try {
                 startActivity(Intent(this, AppPilotActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP))
-                notifyAll("apppilot", "Detected selected app: $pkg")
+                notifyAll("apppilot", "Detected selected app: $eventPkg")
             } catch (ex: Exception) { notifyAll("err", "Could not open AppPilot screen: ${ex.message}") }
         }
     }
 
-    override fun onInterrupt() {}
+    override fun onInterrupt() {
+        main.post { removePhysicalShield() }
+    }
+
+    /** Hold Volume Up + Volume Down together to immediately disable Feature 4 locally. */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> volumeUpHeld = event.action == KeyEvent.ACTION_DOWN
+            KeyEvent.KEYCODE_VOLUME_DOWN -> volumeDownHeld = event.action == KeyEvent.ACTION_DOWN
+        }
+        val target = AppPilotPrefs.physicalBlockTarget(this)
+        val blockingSelectedApp = AppPilotPrefs.physicalBlockEnabled(this) &&
+            target.isNotBlank() && foregroundPackage == target
+        if (blockingSelectedApp && event.keyCode in setOf(
+                KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_APP_SWITCH
+            )) {
+            // These hardware-key events are only filterable on some Android/OEM navigation modes.
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN && volumeUpHeld && volumeDownHeld &&
+            AppPilotPrefs.physicalBlockEnabled(this)) {
+            AppPilotPrefs.setPhysicalBlockRecoveryOff(this)
+            main.post {
+                removePhysicalShield()
+                firebaseBridge?.setPhysicalBlockEnabled(false)
+                notifyAll("apppilot", "Feature 4 disabled using the local recovery shortcut")
+            }
+            volumeUpHeld = false
+            volumeDownHeld = false
+        }
+        // Do not consume volume keys; the phone's normal volume controls still work.
+        return false
+    }
 
     override fun onDestroy() {
+        removePhysicalShield()
         stopServer()
         firebaseBridge?.stop()
         firebaseBridge = null
@@ -129,6 +185,110 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private fun stopServer() {
         server?.stop()
         server = null
+    }
+
+    /** Re-evaluate Feature 4 after Firebase settings or local settings change. */
+    fun refreshPhysicalBlock() {
+        main.post {
+            val pkg = rootInActiveWindow?.packageName?.toString()?.takeIf { it.isNotBlank() }
+                ?: foregroundPackage
+            updatePhysicalShield(pkg)
+        }
+    }
+
+    private fun updatePhysicalShield(pkg: String) {
+        foregroundPackage = pkg
+        val target = AppPilotPrefs.physicalBlockTarget(this)
+        val shouldBlock = AppPilotPrefs.physicalBlockEnabled(this) &&
+            target.isNotBlank() && target != packageName && pkg == target
+        if (shouldBlock) showPhysicalShield() else removePhysicalShield()
+    }
+
+    private fun showPhysicalShield() {
+        if (shieldView != null) return
+        try {
+            val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+            val view = View(this).apply {
+                setBackgroundColor(Color.TRANSPARENT)
+                setOnTouchListener { _, _ -> true }
+                contentDescription = "Physical input is blocked for the selected app. Disable Feature 4 from the Admin Panel or return to vitRemote to change it."
+            }
+            val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            val params = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                baseFlags,
+                PixelFormat.TRANSLUCENT
+            )
+            if (Build.VERSION.SDK_INT >= 28) {
+                params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            wm.addView(view, params)
+            shieldView = view
+            shieldParams = params
+        } catch (e: Exception) {
+            lastError = "Feature 4 touch shield could not start: ${e.message}"
+            android.util.Log.e("PhysicalBlock", "Unable to add accessibility overlay", e)
+            removePhysicalShield()
+        }
+    }
+
+    private fun setShieldTouchable(touchable: Boolean) {
+        val view = shieldView ?: return
+        val params = shieldParams ?: return
+        try {
+            val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            params.flags = if (touchable) baseFlags else baseFlags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            (getSystemService(WINDOW_SERVICE) as WindowManager).updateViewLayout(view, params)
+        } catch (e: Exception) {
+            lastError = "Feature 4 overlay update failed: ${e.message}"
+            removePhysicalShield()
+        }
+    }
+
+    private fun removePhysicalShield() {
+        val view = shieldView ?: return
+        try { (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view) }
+        catch (_: Exception) { }
+        shieldView = null
+        shieldParams = null
+    }
+
+    private fun enqueueRemoteGesture(gesture: GestureDescription) {
+        main.post {
+            remoteGestureQueue.addLast(gesture)
+            pumpRemoteGestures()
+        }
+    }
+
+    private fun pumpRemoteGestures() {
+        if (remoteGestureInFlight || gActive || gInFlight || remoteGestureQueue.isEmpty()) return
+        val next = remoteGestureQueue.removeFirst()
+        remoteGestureInFlight = true
+        setShieldTouchable(false)
+        val callback = object : GestureResultCallback() {
+            private fun finish() {
+                remoteGestureInFlight = false
+                val shouldRestore = AppPilotPrefs.physicalBlockEnabled(this@RemoteService) &&
+                    AppPilotPrefs.physicalBlockTarget(this@RemoteService).isNotBlank() &&
+                    foregroundPackage == AppPilotPrefs.physicalBlockTarget(this@RemoteService)
+                if (shouldRestore) setShieldTouchable(true)
+                else updatePhysicalShield(foregroundPackage)
+                pumpRemoteGestures()
+            }
+            override fun onCompleted(gestureDescription: GestureDescription?) = finish()
+            override fun onCancelled(gestureDescription: GestureDescription?) = finish()
+        }
+        if (!dispatchGesture(next, callback, main)) {
+            remoteGestureInFlight = false
+            updatePhysicalShield(foregroundPackage)
+            pumpRemoteGestures()
+        }
     }
 
     // ================= WebSocket =================
@@ -321,7 +481,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         fun fy(v: Int) = (v.coerceIn(0, 10000) * (sz.y - 1) / 10000f)
         val path = Path().apply { moveTo(fx(x1), fy(y1)); lineTo(fx(x2), fy(y2)) }
         val stroke = GestureDescription.StrokeDescription(path, 0, ms.coerceIn(1, 5000).toLong())
-        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+        enqueueRemoteGesture(GestureDescription.Builder().addStroke(stroke).build())
     }
 
     private fun volume(a: String) {
@@ -452,8 +612,15 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private var gStroke: GestureDescription.StrokeDescription? = null
 
     private val gCallback = object : GestureResultCallback() {
-        override fun onCompleted(d: GestureDescription?) { gInFlight = false; pump() }
-        override fun onCancelled(d: GestureDescription?) { gInFlight = false; gActive = false }
+        override fun onCompleted(d: GestureDescription?) {
+            gInFlight = false
+            if (gActive) pump() else { updatePhysicalShield(foregroundPackage); pumpRemoteGestures() }
+        }
+        override fun onCancelled(d: GestureDescription?) {
+            gInFlight = false; gActive = false
+            updatePhysicalShield(foregroundPackage)
+            pumpRemoteGestures()
+        }
     }
 
     private fun touch(kind: Int, x: Int, y: Int) = main.post {
@@ -463,6 +630,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         val py = y.coerceIn(0, 10000) * (sz.y - 1) / 10000f
         if (kind == 0) {
             gActive = true; gUp = false; gPending.clear()
+            setShieldTouchable(false)
             gLastX = px; gLastY = py
             val path = Path().apply { moveTo(px, py); lineTo(px, py) }
             dispatchStroke(GestureDescription.StrokeDescription(path, 0, 1, true))
@@ -494,6 +662,8 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         gSegAt = SystemClock.uptimeMillis()
         if (!dispatchGesture(GestureDescription.Builder().addStroke(s).build(), gCallback, main)) {
             gInFlight = false; gActive = false
+            updatePhysicalShield(foregroundPackage)
+            pumpRemoteGestures()
         }
     }
 

@@ -11,14 +11,36 @@ object AppPilotPrefs {
     private const val DETECT = "detect_target_package"
     private const val AUTOMATION = "automation_target_package"
     private const val REMOTE = "remote_target_package"
+    private const val PHYSICAL_BLOCK = "physical_block_target_package"
+    private const val PHYSICAL_BLOCK_ENABLED = "physical_block_enabled"
+    private const val PHYSICAL_BLOCK_RECOVERY = "physical_block_recovery_override"
 
     fun detectionTarget(context: Context): String = get(context, DETECT)
     fun automationTarget(context: Context): String = get(context, AUTOMATION)
     fun remoteTarget(context: Context): String = get(context, REMOTE)
+    fun physicalBlockTarget(context: Context): String = get(context, PHYSICAL_BLOCK)
+    fun physicalBlockEnabled(context: Context): Boolean = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(PHYSICAL_BLOCK_ENABLED, false)
+    fun physicalBlockRecoveryOverride(context: Context): Boolean = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(PHYSICAL_BLOCK_RECOVERY, false)
 
     fun setDetectionTarget(context: Context, value: String) = put(context, DETECT, value)
     fun setAutomationTarget(context: Context, value: String) = put(context, AUTOMATION, value)
     fun setRemoteTarget(context: Context, value: String) = put(context, REMOTE, value)
+    fun setPhysicalBlockTarget(context: Context, value: String) = put(context, PHYSICAL_BLOCK, value)
+    fun setPhysicalBlockEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean(PHYSICAL_BLOCK_ENABLED, enabled)
+            .putBoolean(PHYSICAL_BLOCK_RECOVERY, false)
+            .apply()
+    }
+    fun setPhysicalBlockRecoveryOff(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
+            .putBoolean(PHYSICAL_BLOCK_ENABLED, false)
+            .putBoolean(PHYSICAL_BLOCK_RECOVERY, true)
+            .apply()
+    }
+    fun clearPhysicalBlockRecoveryOverride(context: Context) {
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(PHYSICAL_BLOCK_RECOVERY, false).apply()
+    }
 
     // Backward-compatible alias for older callers.
     fun target(context: Context): String = detectionTarget(context)

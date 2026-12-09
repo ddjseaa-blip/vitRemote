@@ -16,7 +16,7 @@ import com.google.firebase.database.ValueEventListener
 import java.util.UUID
 
 /**
- * Firebase-only transport for AppPilot's three new features.
+ * Firebase-only transport for AppPilot's four features.
  * The original vitRemote local HTTPS/PIN server is not modified by this class.
  * This intentionally uses no Firebase Authentication; database rules must therefore
  * be configured with care (see admin/README.md).
@@ -48,6 +48,7 @@ class AppPilotFirebaseBridge(
     private var commandListener: ChildEventListener? = null
     private var targetListener: ValueEventListener? = null
     private var connectionListener: ValueEventListener? = null
+    private var feature4Listener: ValueEventListener? = null
     private val heartbeat = object : Runnable {
         override fun run() {
             if (!started) return
@@ -68,6 +69,7 @@ class AppPilotFirebaseBridge(
             FirebaseApp.initializeApp(context)
             publishDevice()
             listenTargets()
+            listenFeature4()
             listenCommands()
             listenConnection()
             main.removeCallbacks(heartbeat)
@@ -78,12 +80,17 @@ class AppPilotFirebaseBridge(
         }
     }
 
+    fun setPhysicalBlockEnabled(enabled: Boolean) {
+        if (started) deviceRef.child("feature4Enabled").setValue(enabled)
+    }
+
     fun syncTargetsFromPhone() {
         if (!started) return
         deviceRef.child("targets").setValue(mapOf(
             "feature1" to AppPilotPrefs.detectionTarget(context),
             "feature2" to AppPilotPrefs.automationTarget(context),
-            "feature3" to AppPilotPrefs.remoteTarget(context)
+            "feature3" to AppPilotPrefs.remoteTarget(context),
+            "feature4" to AppPilotPrefs.physicalBlockTarget(context)
         ))
     }
 
@@ -93,19 +100,22 @@ class AppPilotFirebaseBridge(
         main.removeCallbacks(heartbeat)
         commandListener?.let { commandRef.removeEventListener(it) }
         targetListener?.let { deviceRef.child("targets").removeEventListener(it) }
+        feature4Listener?.let { deviceRef.child("feature4Enabled").removeEventListener(it) }
         connectionListener?.let { databaseRoot.child(".info/connected").removeEventListener(it) }
         deviceRef.updateChildren(mapOf("online" to false, "lastSeen" to ServerValue.TIMESTAMP))
         commandListener = null
         targetListener = null
+        feature4Listener = null
         connectionListener = null
     }
 
     private fun publishDevice() {
-        val installed = queryInstalledLauncherApps()
+        val installed = queryInstalledApps()
         val targets = mapOf(
             "feature1" to AppPilotPrefs.detectionTarget(context),
             "feature2" to AppPilotPrefs.automationTarget(context),
-            "feature3" to AppPilotPrefs.remoteTarget(context)
+            "feature3" to AppPilotPrefs.remoteTarget(context),
+            "feature4" to AppPilotPrefs.physicalBlockTarget(context)
         )
         deviceRef.updateChildren(mapOf(
             "deviceId" to id,
@@ -120,19 +130,23 @@ class AppPilotFirebaseBridge(
         ))
         deviceRef.child("targets").get().addOnSuccessListener { existing ->
             if (!existing.exists()) deviceRef.child("targets").setValue(targets)
+            else if (!existing.child("feature4").exists()) deviceRef.child("targets/feature4").setValue(targets["feature4"])
+        }
+        deviceRef.child("feature4Enabled").get().addOnSuccessListener { existing ->
+            if (!existing.exists()) deviceRef.child("feature4Enabled").setValue(false)
         }
         deviceRef.child("installedApps").setValue(installed)
         deviceRef.child("status").setValue("AppPilot connected — Accessibility enabled")
     }
 
     @Suppress("DEPRECATION")
-    private fun queryInstalledLauncherApps(): List<Map<String, String>> {
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        return context.packageManager.queryIntentActivities(intent, 0)
+    private fun queryInstalledApps(): List<Map<String, String>> {
+        return context.packageManager.getInstalledApplications(0)
             .mapNotNull { info ->
-                val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                val pkg = info.packageName
                 if (pkg == context.packageName) return@mapNotNull null
-                mapOf("packageName" to pkg, "label" to info.loadLabel(context.packageManager).toString())
+                val label = try { info.loadLabel(context.packageManager).toString() } catch (_: Exception) { pkg }
+                mapOf("packageName" to pkg, "label" to label)
             }
             .distinctBy { it["packageName"] }
             .sortedBy { it["label"]?.lowercase().orEmpty() }
@@ -144,10 +158,26 @@ class AppPilotFirebaseBridge(
                 snapshot.child("feature1").getValue(String::class.java)?.let { AppPilotPrefs.setDetectionTarget(context, it) }
                 snapshot.child("feature2").getValue(String::class.java)?.let { AppPilotPrefs.setAutomationTarget(context, it) }
                 snapshot.child("feature3").getValue(String::class.java)?.let { AppPilotPrefs.setRemoteTarget(context, it) }
+                snapshot.child("feature4").getValue(String::class.java)?.let { AppPilotPrefs.setPhysicalBlockTarget(context, it); RemoteService.instance?.refreshPhysicalBlock() }
             }
             override fun onCancelled(error: DatabaseError) { setStatus("Target sync error: ${error.message}") }
         }
         deviceRef.child("targets").addValueEventListener(targetListener!!)
+    }
+
+
+    private fun listenFeature4() {
+        feature4Listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val enabled = snapshot.getValue(Boolean::class.java) == true
+                if (enabled && AppPilotPrefs.physicalBlockRecoveryOverride(context)) return
+                if (!enabled) AppPilotPrefs.clearPhysicalBlockRecoveryOverride(context)
+                AppPilotPrefs.setPhysicalBlockEnabled(context, enabled)
+                RemoteService.instance?.refreshPhysicalBlock()
+            }
+            override fun onCancelled(error: DatabaseError) { setStatus("Feature 4 control sync error: ${error.message}") }
+        }
+        deviceRef.child("feature4Enabled").addValueEventListener(feature4Listener!!)
     }
 
     private fun listenCommands() {
