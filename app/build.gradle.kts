@@ -8,7 +8,7 @@ android {
     namespace = "com.vvtool.vitremote"
 
     compileSdk {
-        version = release(37)
+        version = release(36)
     }
 
     defaultConfig {
@@ -24,7 +24,6 @@ android {
             optimization {
                 enable = true
             }
-            // Sign with the debug key so the release APK can be installed for testing.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
