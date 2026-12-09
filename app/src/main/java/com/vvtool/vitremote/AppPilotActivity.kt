@@ -14,7 +14,6 @@ import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 
-/** Full-screen website activity launched after Feature 1 detects its selected package. */
 class AppPilotActivity : Activity() {
 
     private lateinit var web: WebView
@@ -24,14 +23,43 @@ class AppPilotActivity : Activity() {
     @Suppress("DEPRECATION")
     private fun immersive() {
         window.decorView.systemUiVisibility =
-            (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
-                View.SYSTEM_UI_FLAG_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
-                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
-                View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+            View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_LAYOUT_STABLE
 
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun showLoading() {
+        progress.animate().cancel()
+        progress.animate().alpha(1f)
+    }
+
+    private fun hideLoading() {
+        progress.animate().cancel()
+        progress.animate().alpha(0f)
+    }
+
+    private fun hideError() {
+        error.animate().cancel()
+        error.animate().alpha(0f)
+        error.setClickable(false)
+        error.setOnClickListener(null)
+    }
+
+    private fun showError(message: String) {
+        error.text = message
+        error.animate().cancel()
+        error.animate().alpha(1f)
+        error.setClickable(true)
+
+        error.setOnClickListener {
+            hideError()
+            web.reload()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,24 +67,22 @@ class AppPilotActivity : Activity() {
 
         immersive()
 
-        val pkg = AppPilotPrefs.detectionTarget(this)
-        val websiteUrl = AppPilotWebsiteConfig.websiteFor(pkg)
+        val packageName = AppPilotPrefs.detectionTarget(this)
+        val websiteUrl = AppPilotWebsiteConfig.websiteFor(packageName)
 
         val root = FrameLayout(this)
 
-        progress = ProgressBar(this)
+        progress = ProgressBar(this).apply {
+            setAlpha(0f)
+        }
 
         error = TextView(this).apply {
             gravity = Gravity.CENTER
             textSize = 18f
             setTextColor(android.graphics.Color.WHITE)
             setBackgroundColor(0xff182331.toInt())
-            visibility = View.GONE
-
-            setOnClickListener {
-                error.visibility = View.GONE
-                web.reload()
-            }
+            setAlpha(0f)
+            setClickable(false)
         }
 
         web = WebView(this).apply {
@@ -79,15 +105,15 @@ class AppPilotActivity : Activity() {
                     url: String?,
                     favicon: android.graphics.Bitmap?
                 ) {
-                    progress.visibility = View.VISIBLE
-                    error.visibility = View.GONE
+                    showLoading()
+                    hideError()
                 }
 
                 override fun onPageFinished(
                     view: WebView?,
                     url: String?
                 ) {
-                    progress.visibility = View.GONE
+                    hideLoading()
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -103,12 +129,12 @@ class AppPilotActivity : Activity() {
                     e: android.webkit.WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
-                        progress.visibility = View.GONE
+                        hideLoading()
 
-                        error.text =
-                            "Unable to load website: ${e?.description ?: "connection error"}\nTap to retry"
-
-                        error.visibility = View.VISIBLE
+                        showError(
+                            "Unable to load website: " +
+                            "${e?.description ?: "connection error"}\n\nTap to retry"
+                        )
                     }
                 }
             }
@@ -124,7 +150,11 @@ class AppPilotActivity : Activity() {
 
         root.addView(
             progress,
-            FrameLayout.LayoutParams(64, 64, Gravity.CENTER)
+            FrameLayout.LayoutParams(
+                64,
+                64,
+                Gravity.CENTER
+            )
         )
 
         root.addView(
