@@ -40,9 +40,24 @@ class AppPilotActivity : Activity() {
         immersive()
 
         val pkg = AppPilotPrefs.detectionTarget(this)
-        val url = AppPilotWebsiteConfig.websiteFor(pkg)
+        val websiteUrl = AppPilotWebsiteConfig.websiteFor(pkg)
 
         val root = FrameLayout(this)
+
+        progress = ProgressBar(this)
+
+        error = TextView(this).apply {
+            gravity = Gravity.CENTER
+            textSize = 18f
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundColor(0xff182331.toInt())
+            visibility = View.GONE
+
+            setOnClickListener {
+                error.visibility = View.GONE
+                web.reload()
+            }
+        }
 
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
@@ -64,15 +79,15 @@ class AppPilotActivity : Activity() {
                     url: String?,
                     favicon: android.graphics.Bitmap?
                 ) {
-                    progress.setVisibility(View.VISIBLE)
-                    error.setVisibility(View.GONE)
+                    progress.visibility = View.VISIBLE
+                    error.visibility = View.GONE
                 }
 
                 override fun onPageFinished(
                     view: WebView?,
                     url: String?
                 ) {
-                    progress.setVisibility(View.GONE)
+                    progress.visibility = View.GONE
                 }
 
                 override fun shouldOverrideUrlLoading(
@@ -88,29 +103,14 @@ class AppPilotActivity : Activity() {
                     e: android.webkit.WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
-                        progress.setVisibility(View.GONE)
+                        progress.visibility = View.GONE
 
                         error.text =
                             "Unable to load website: ${e?.description ?: "connection error"}\nTap to retry"
 
-                        error.setVisibility(View.VISIBLE)
+                        error.visibility = View.VISIBLE
                     }
                 }
-            }
-        }
-
-        progress = ProgressBar(this)
-
-        error = TextView(this).apply {
-            gravity = Gravity.CENTER
-            textSize = 18f
-            setTextColor(android.graphics.Color.WHITE)
-            setBackgroundColor(0xff182331.toInt())
-            setVisibility(View.GONE)
-
-            setOnClickListener {
-                setVisibility(View.GONE)
-                web.reload()
             }
         }
 
@@ -138,7 +138,7 @@ class AppPilotActivity : Activity() {
         setContentView(root)
 
         if (savedInstanceState == null) {
-            web.loadUrl(url)
+            web.loadUrl(websiteUrl)
         } else {
             web.restoreState(savedInstanceState)
         }
