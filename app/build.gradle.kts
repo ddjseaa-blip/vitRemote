@@ -1,3 +1,4 @@
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.google.services)
@@ -5,8 +6,9 @@ plugins {
 
 android {
     namespace = "com.vvtool.vitremote"
+
     compileSdk {
-        version = release(36)
+        version = release(37)
     }
 
     defaultConfig {
@@ -22,10 +24,11 @@ android {
             optimization {
                 enable = true
             }
-            // Ký bằng debug key để cài được APK release ngay
+            // Sign with the debug key so the release APK can be installed for testing.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
