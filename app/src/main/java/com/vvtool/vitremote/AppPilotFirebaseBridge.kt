@@ -84,6 +84,10 @@ class AppPilotFirebaseBridge(
         if (started) deviceRef.child("feature4Enabled").setValue(enabled)
     }
 
+    fun reportPhysicalBlockStatus(status: String) {
+        if (started) deviceRef.child("feature4Status").setValue(status)
+    }
+
     fun syncTargetsFromPhone() {
         if (!started) return
         deviceRef.child("targets").setValue(mapOf(

@@ -46,8 +46,20 @@ class MainActivity : AppCompatActivity() {
     private val dpm by lazy { getSystemService(DEVICE_POLICY_SERVICE) as DevicePolicyManager }
     private lateinit var info: LinearLayout
     private val ui = Handler(Looper.getMainLooper())
+    private var accessibilityWasEnabled = false
+    private var projectionPromptedForEnable = false
     private val tick = object : Runnable {
-        override fun run() { refresh(); ui.postDelayed(this, 2000) }
+        override fun run() {
+            refresh()
+            val enabled = a11yEnabled()
+            if (enabled && !accessibilityWasEnabled && CaptureService.instance == null && !projectionPromptedForEnable) {
+                projectionPromptedForEnable = true
+                ui.postDelayed({ if (!isFinishing && a11yEnabled() && CaptureService.instance == null) startActivity(Intent(this@MainActivity, ProjectionActivity::class.java)) }, 700)
+            }
+            if (!enabled) projectionPromptedForEnable = false
+            accessibilityWasEnabled = enabled
+            ui.postDelayed(this, 2000)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,17 +117,6 @@ class MainActivity : AppCompatActivity() {
         }
         port.setOnFocusChangeListener { v, has -> if (!has) savePort(v as EditText) }
 
-        // Ask for fresh, explicit MediaProjection consent on every fresh app launch.
-        // Android owns this dialog; the user must approve it on the device.
-        if (savedInstanceState == null) {
-            window.decorView.post {
-                if (!isFinishing && !isDestroyed) {
-                    // A previous capture session cannot be reused as a new launch's consent.
-                    CaptureService.stop(this)
-                    startActivity(Intent(this, ProjectionActivity::class.java))
-                }
-            }
-        }
     }
 
     override fun onResume() { super.onResume(); ui.post(tick) }

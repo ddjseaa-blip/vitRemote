@@ -93,14 +93,6 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
   <div class="seg" id="seg"><button data-q="auto"><span class="ms">check</span>Auto</button><button data-q="low"><span class="ms">check</span>Low</button><button data-q="med"><span class="ms">check</span>Medium</button><button data-q="high"><span class="ms">check</span>High</button></div>
   <a id="fast" class="kb" style="display:none;text-decoration:none;color:var(--primary)"><span class="ms">bolt</span><span>Switch to low-latency mode (HTTPS)</span></a>
   <div class="kb" id="kb"><span class="ms">keyboard</span><span>Type anywhere to send text</span></div>
-  <div style="font-weight:500">AppPilot remote commands</div>
-  <div class="apbox">
-   <input id="aparg" placeholder="Text to find / tap / package name">
-   <button onclick="ap('SCRAPE')">SCRAPE</button><button onclick="ap('FIND',arg())">FIND</button>
-   <button onclick="ap('TAP',arg())">TAP TEXT</button><button onclick="ap('SCROLL','forward')">SCROLL DOWN</button>
-   <button onclick="ap('SCROLL','back')">SCROLL UP</button><button onclick="ap('WAIT','1000')">WAIT 1 SEC</button>
-   <button onclick="ap('OPEN',arg())">OPEN APP</button><button onclick="ap('CLOSE')">CLOSE / HOME</button>
-  </div>
   <div class="card" id="info"></div>
  </div>
 </div>

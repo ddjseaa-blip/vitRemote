@@ -60,6 +60,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     // while the selected third-party app is the foreground window.
     private var shieldView: View? = null
     private var shieldParams: WindowManager.LayoutParams? = null
+    private var lastReportedShieldState = ""
     @Volatile private var foregroundPackage = ""
     private val remoteGestureQueue = ArrayDeque<GestureDescription>()
     private var remoteGestureInFlight = false
@@ -77,6 +78,10 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         instance = this
         prefs = Prefs(this)
         applyConfig()
+        main.post {
+            val active = rootInActiveWindow?.packageName?.toString().orEmpty()
+            if (active.isNotBlank()) updatePhysicalShield(active)
+        }
         try {
             firebaseBridge?.stop()
             firebaseBridge = AppPilotFirebaseBridge(this) { command, argument, complete ->
@@ -202,6 +207,11 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
         val shouldBlock = AppPilotPrefs.physicalBlockEnabled(this) &&
             target.isNotBlank() && target != packageName && pkg == target
         if (shouldBlock) showPhysicalShield() else removePhysicalShield()
+        val effective = if (shieldView != null) "ACTIVE" else if (shouldBlock) "ERROR" else "INACTIVE"
+        if (effective != lastReportedShieldState) {
+            lastReportedShieldState = effective
+            firebaseBridge?.reportPhysicalBlockStatus("$effective · target=$target · foreground=$pkg${lastError?.takeIf { effective == "ERROR" }?.let { " · $it" } ?: ""}")
+        }
     }
 
     private fun showPhysicalShield() {
@@ -403,6 +413,12 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
                 main.postDelayed({ result(true, "Waited ${ms}ms") }, ms)
             }
             "SCRAPE" -> {
+                val activePackage = rootInActiveWindow?.packageName?.toString().orEmpty().lowercase()
+                val financialMarkers = listOf("bank", "cimb", "paypal", "paymaya", "gcash", "wallet", "finance")
+                if (financialMarkers.any { activePackage.contains(it) }) {
+                    result(false, "SCRAPE is disabled for financial or wallet apps. Use a non-sensitive test screen.")
+                    return
+                }
                 val collected = ArrayList<String>()
                 collectText(rootInActiveWindow, collected, 0)
                 val out = collected.distinct().take(120).joinToString(" | ").take(6000)
