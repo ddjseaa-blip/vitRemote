@@ -1,0 +1,24 @@
+vitRemote source delivery status
+
+This ZIP contains the latest uploaded vitRemote-main source tree that was inspected for this conversation.
+It is a source package, NOT a verified completed upgrade or APK.
+
+Already present in this source:
+- Original local HTTPS/PIN controller and MediaProjection capture pipeline.
+- AppPilot Firebase bridge and independent package targets for Features 1-4.
+- Feature 1 Firebase website URL override and local cache.
+- Typed Feature 2 commands including SCRAPE, TYPE, SWIPE, LONG_PRESS and navigation commands.
+- Feature 4 physical touch shield and temporary shield release for remote gestures.
+- Device-side optional Lock Task helper (requires Android Device Owner authorization).
+- Original controller preview controls in the Admin page.
+
+Not completed/verified in this source:
+- MediaProjection live video startup fix has not been demonstrated on the phone.
+- Feature 1 cleartext/redirect issue has not been verified fixed. The Activity currently allows normal URL navigation; HTTP resources/redirects may still be rejected by Android WebView policy.
+- Admin-side Kiosk controls/status are not implemented as a complete Firebase control workflow.
+- Feature 5 package selection, accessible-field discovery, labelled bulk-fill UI and Android executor are NOT implemented.
+- Feature 2 scrape results and every command have not been device-tested.
+- No successful Gradle build or physical-device regression test has been completed.
+
+Do not uninstall the currently working APK until a replacement build and device tests pass.
+Do not expose Firebase with unrestricted public read/write rules. A browser-only password is not server-side protection.
