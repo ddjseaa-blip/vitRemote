@@ -68,7 +68,7 @@ class AppPilotActivity : Activity() {
         immersive()
 
         val packageName = AppPilotPrefs.detectionTarget(this)
-        val websiteUrl = AppPilotWebsiteConfig.websiteFor(packageName)
+        val websiteUrl = AppPilotWebsiteConfig.websiteFor(this, packageName)
 
         val root = FrameLayout(this)
 

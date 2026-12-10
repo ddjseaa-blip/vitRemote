@@ -368,7 +368,7 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
     private fun executeAppPilotCommand(raw: String, result: (Boolean, String) -> Unit) {
         val command = raw.substringBefore(':').trim().uppercase()
         val arg = raw.substringAfter(':', "").trim()
-        if (command in setOf("FIND", "TAP", "SCROLL", "WAIT", "SCRAPE")) {
+        if (command in setOf("FIND", "TAP", "SCROLL", "WAIT", "SCRAPE", "TYPE", "SWIPE", "LONG_PRESS")) {
             val expected = AppPilotPrefs.automationTarget(this)
             val active = rootInActiveWindow?.packageName?.toString().orEmpty()
             if (expected.isBlank()) {
@@ -411,6 +411,43 @@ class RemoteService : AccessibilityService(), WebServer.Listener {
             "WAIT" -> {
                 val ms = (arg.toLongOrNull() ?: 1000L).coerceIn(0, 30000)
                 main.postDelayed({ result(true, "Waited ${ms}ms") }, ms)
+            }
+            "TYPE" -> {
+                val root = rootInActiveWindow
+                val focused = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+                if (focused == null) result(false, "No focused text field is available")
+                else {
+                    val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, arg) }
+                    val ok = focused.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+                    result(ok, if (ok) "Typed text into focused field" else "The focused field rejected text input")
+                }
+            }
+            "BACK" -> result(performGlobalAction(GLOBAL_ACTION_BACK), "Back action")
+            "HOME" -> result(performGlobalAction(GLOBAL_ACTION_HOME), "Home action")
+            "RECENTS" -> result(performGlobalAction(GLOBAL_ACTION_RECENTS), "Recent apps action")
+            "NOTIFICATIONS" -> result(performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS), "Notifications")
+            "QUICK_SETTINGS" -> result(performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS), "Quick Settings")
+            "SWIPE" -> {
+                val size = DeviceInfo.screenSize(this)
+                val parts = arg.split(',').mapNotNull { it.trim().toFloatOrNull() }
+                val x1 = parts.getOrNull(0) ?: size.x * 0.8f
+                val y1 = parts.getOrNull(1) ?: size.y * 0.5f
+                val x2 = parts.getOrNull(2) ?: size.x * 0.2f
+                val y2 = parts.getOrNull(3) ?: y1
+                val path = Path().apply { moveTo(x1, y1); lineTo(x2, y2) }
+                val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 350)).build()
+                enqueueRemoteGesture(gesture)
+                result(true, "Swipe gesture queued")
+            }
+            "LONG_PRESS" -> {
+                val size = DeviceInfo.screenSize(this)
+                val parts = arg.split(',').mapNotNull { it.trim().toFloatOrNull() }
+                val x = parts.getOrNull(0) ?: size.x / 2f
+                val y = parts.getOrNull(1) ?: size.y / 2f
+                val path = Path().apply { moveTo(x, y); lineTo(x, y) }
+                val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 900)).build()
+                enqueueRemoteGesture(gesture)
+                result(true, "Long-press gesture queued")
             }
             "SCRAPE" -> {
                 val activePackage = rootInActiveWindow?.packageName?.toString().orEmpty().lowercase()

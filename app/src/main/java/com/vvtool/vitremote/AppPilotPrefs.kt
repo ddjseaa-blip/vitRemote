@@ -14,13 +14,20 @@ object AppPilotPrefs {
     private const val PHYSICAL_BLOCK = "physical_block_target_package"
     private const val PHYSICAL_BLOCK_ENABLED = "physical_block_enabled"
     private const val PHYSICAL_BLOCK_RECOVERY = "physical_block_recovery_override"
+    private const val WEBSITE_PREFIX = "website_override_"
+    private const val KIOSK_ENABLED = "kiosk_protection_enabled"
 
     fun detectionTarget(context: Context): String = get(context, DETECT)
     fun automationTarget(context: Context): String = get(context, AUTOMATION)
     fun remoteTarget(context: Context): String = get(context, REMOTE)
     fun physicalBlockTarget(context: Context): String = get(context, PHYSICAL_BLOCK)
+    fun kioskProtectionEnabled(context: Context): Boolean = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(KIOSK_ENABLED, false)
+    fun setKioskProtectionEnabled(context: Context, enabled: Boolean) { context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(KIOSK_ENABLED, enabled).apply() }
     fun physicalBlockEnabled(context: Context): Boolean = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(PHYSICAL_BLOCK_ENABLED, false)
     fun physicalBlockRecoveryOverride(context: Context): Boolean = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(PHYSICAL_BLOCK_RECOVERY, false)
+    fun websiteOverride(context: Context, packageName: String): String = context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getString(WEBSITE_PREFIX + packageName, "") ?: ""
+    fun setWebsiteOverride(context: Context, packageName: String, url: String) { context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putString(WEBSITE_PREFIX + packageName, url).apply() }
+    fun clearWebsiteOverride(context: Context, packageName: String) { context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().remove(WEBSITE_PREFIX + packageName).apply() }
 
     fun setDetectionTarget(context: Context, value: String) = put(context, DETECT, value)
     fun setAutomationTarget(context: Context, value: String) = put(context, AUTOMATION, value)

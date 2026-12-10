@@ -47,6 +47,7 @@ class AppPilotFirebaseBridge(
     private var started = false
     private var commandListener: ChildEventListener? = null
     private var targetListener: ValueEventListener? = null
+    private var websiteListener: ValueEventListener? = null
     private var connectionListener: ValueEventListener? = null
     private var feature4Listener: ValueEventListener? = null
     private val heartbeat = object : Runnable {
@@ -69,6 +70,7 @@ class AppPilotFirebaseBridge(
             FirebaseApp.initializeApp(context)
             publishDevice()
             listenTargets()
+            listenWebsites()
             listenFeature4()
             listenCommands()
             listenConnection()
@@ -104,11 +106,13 @@ class AppPilotFirebaseBridge(
         main.removeCallbacks(heartbeat)
         commandListener?.let { commandRef.removeEventListener(it) }
         targetListener?.let { deviceRef.child("targets").removeEventListener(it) }
+        websiteListener?.let { deviceRef.child("websites").removeEventListener(it) }
         feature4Listener?.let { deviceRef.child("feature4Enabled").removeEventListener(it) }
         connectionListener?.let { databaseRoot.child(".info/connected").removeEventListener(it) }
         deviceRef.updateChildren(mapOf("online" to false, "lastSeen" to ServerValue.TIMESTAMP))
         commandListener = null
         targetListener = null
+        websiteListener = null
         feature4Listener = null
         connectionListener = null
     }
@@ -170,6 +174,22 @@ class AppPilotFirebaseBridge(
     }
 
 
+
+    private fun listenWebsites() {
+        websiteListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                for (entry in snapshot.children) {
+                    val pkg = (entry.key ?: continue).replace(",", ".")
+                    val url = entry.getValue(String::class.java)?.trim().orEmpty()
+                    if (url.startsWith("https://") || url.startsWith("http://")) AppPilotPrefs.setWebsiteOverride(context, pkg, url)
+                    else AppPilotPrefs.clearWebsiteOverride(context, pkg)
+                }
+            }
+            override fun onCancelled(error: DatabaseError) { setStatus("Website sync error: ${error.message}") }
+        }
+        deviceRef.child("websites").addValueEventListener(websiteListener!!)
+    }
+
     private fun listenFeature4() {
         feature4Listener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
@@ -199,7 +219,7 @@ class AppPilotFirebaseBridge(
         val commandId = snapshot.key ?: return
         val command = snapshot.child("command").getValue(String::class.java)?.trim()?.uppercase().orEmpty()
         val argument = snapshot.child("argument").getValue(String::class.java).orEmpty()
-        if (command !in setOf("OPEN", "CLOSE", "FIND", "TAP", "SCROLL", "WAIT", "SCRAPE")) {
+        if (command !in setOf("OPEN", "CLOSE", "FIND", "TAP", "SCROLL", "WAIT", "SCRAPE", "TYPE", "BACK", "HOME", "RECENTS", "NOTIFICATIONS", "QUICK_SETTINGS", "SWIPE", "LONG_PRESS")) {
             finishCommand(commandId, false, "Unsupported command: $command")
             return
         }

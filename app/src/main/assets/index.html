@@ -16,10 +16,11 @@ body{background:var(--bg);color:var(--on);font:400 14px/20px Roboto,system-ui,sa
 .app{height:100%;display:flex;gap:28px;padding:20px;justify-content:center;align-items:stretch}
 .phone{height:100%;display:flex;gap:12px;align-items:center;min-width:0}
 .col{height:100%;display:flex;flex-direction:column;align-items:center;gap:10px}
-#scr{height:calc(100% - 82px);flex:none;aspect-ratio:9/19.5;background:#000;border-radius:24px;overflow:hidden;position:relative;touch-action:none;user-select:none;box-shadow:0 2px 12px rgba(0,0,0,.25);cursor:pointer}
+#scr{height:calc(100% - 118px);flex:none;aspect-ratio:9/19.5;background:#000;border-radius:24px;overflow:hidden;position:relative;touch-action:none;user-select:none;box-shadow:0 2px 12px rgba(0,0,0,.25);cursor:pointer}
 #scr video,#scr img,#scr canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none;pointer-events:none;-webkit-user-drag:none}
 #ph{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#9a9aa6;pointer-events:none;text-align:center;padding:16px}
 #ph .ms{font-size:40px}
+.preview-tools{display:flex;gap:6px;width:100%;justify-content:center}.preview-tools button{background:var(--s1);border:1px solid var(--outline);border-radius:9px;padding:6px 10px;font-size:11px;white-space:nowrap}.preview-compact #scr{height:24vh!important;max-height:220px}.preview-compact .col{justify-content:center}#scr:fullscreen{height:100vh!important;width:auto!important;aspect-ratio:9/19.5;border-radius:0}
 .nav{display:flex;gap:4px;background:var(--s1);border-radius:28px;padding:4px}
 .side{display:flex;flex-direction:column;gap:10px}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;position:relative;overflow:hidden;-webkit-tap-highlight-color:transparent;touch-action:none}
@@ -49,7 +50,7 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
 .kb{display:flex;align-items:center;gap:10px;font-size:12px;color:var(--var);padding:0 4px}
 .kb.on{color:var(--primary)}
 #stat{font-size:11px;color:var(--var);height:14px;white-space:nowrap}
-@media (max-width:760px){html,body{overflow:auto}.app{height:auto;min-height:100%;overflow:visible;flex-direction:column;align-items:center;justify-content:flex-start;padding:12px;gap:16px}.phone{height:62vh;min-height:360px;max-width:100%}.col{height:100%}#scr{height:calc(100% - 82px);max-width:42vw}.panel{display:flex;width:min(100%,420px);height:auto;min-height:0}.card{max-height:180px}.apbox{grid-template-columns:1fr 1fr}}
+@media (max-width:760px){html,body{overflow:auto}.app{height:auto;min-height:100%;overflow:visible;flex-direction:column;align-items:center;justify-content:flex-start;padding:12px;gap:16px}.phone{height:62vh;min-height:360px;max-width:100%}.col{height:100%}#scr{height:calc(100% - 118px);max-width:42vw}.panel{display:flex;width:min(100%,420px);height:auto;min-height:0}.card{max-height:180px}.apbox{grid-template-columns:1fr 1fr}}
 #login{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:9}
 .dialog{background:var(--s2);border-radius:28px;padding:24px;width:min(320px,90vw);text-align:center}
 .dialog h2{font-size:22px;font-weight:400;margin:10px 0 18px}
@@ -74,6 +75,7 @@ button:hover::after{opacity:.08}button:active::after,button.held::after{opacity:
  <div class="phone">
   <div class="col">
    <div id="scr"><video id="vid" muted playsinline></video><canvas id="cv"></canvas><img id="img" alt=""><div id="ph"><span class="ms">screen_share</span><span id="phTxt">Connecting…</span></div></div>
+   <div class="preview-tools"><button id="previewFull" type="button">Full Screen</button><button id="previewCompact" type="button">Compact Preview</button></div>
    <div class="nav">
     <button class="ib" title="Back (Esc)" onclick="a('back')"><span class="ms">arrow_back_ios_new</span></button>
     <button class="ib" title="Home" onclick="a('home')"><span class="ms">radio_button_unchecked</span></button>
@@ -214,6 +216,8 @@ function onJpeg(d){
 }
 
 /* ================= Connection ================= */
+$('previewFull').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await scr.requestFullscreen()}catch(e){snack('Full screen unavailable: '+e.message)}});
+$('previewCompact').addEventListener('click',()=>{document.querySelector('.app').classList.toggle('preview-compact');$('previewCompact').textContent=document.querySelector('.app').classList.contains('preview-compact')?'Expand Preview':'Compact Preview'});
 function login(){const p=$('pin').value.trim();if(!p)return;localStorage.pin=p;retry=0;connect()}
 $('pin').addEventListener('keydown',e=>{e.stopPropagation();if(e.key=='Enter')login()});
 function connect(){

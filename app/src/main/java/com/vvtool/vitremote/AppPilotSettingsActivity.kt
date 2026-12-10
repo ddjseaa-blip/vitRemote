@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.Switch
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
@@ -58,6 +59,49 @@ class AppPilotSettingsActivity : Activity() {
         val automation = selector("2. Feature 2 — Automation target (FIND / TAP / SCROLL / WAIT / SCRAPE)", AppPilotPrefs.automationTarget(this))
         val remote = selector("3. Feature 3 — Remote OPEN target (CLOSE returns Home)", AppPilotPrefs.remoteTarget(this))
         val physical = selector("4. Feature 4 — Physical Control Block target", AppPilotPrefs.physicalBlockTarget(this))
+
+        root.addView(TextView(this).apply {
+            text = "5. Kiosk Protection — optional Android system navigation restriction"
+            textSize = 17f
+            setPadding(0, 22, 0, 6)
+        })
+        root.addView(TextView(this).apply {
+            text = "Requires Android to have already authorized vitRemote as Device Owner. This screen does not provision Device Owner. Home and Recents are restricted by Lock Task Mode; Back behavior remains app-dependent. The Android power menu is kept available."
+            textSize = 13f
+            setPadding(0, 0, 0, 8)
+        })
+        val kioskSwitch = Switch(this).apply {
+            text = "Enable Kiosk Protection"
+            isChecked = AppPilotPrefs.kioskProtectionEnabled(this@AppPilotSettingsActivity)
+        }
+        root.addView(kioskSwitch)
+        root.addView(Button(this).apply {
+            text = "Apply Kiosk Protection"
+            setOnClickListener {
+                if (!kioskSwitch.isChecked) {
+                    val result = KioskProtection.emergencyRelease(this@AppPilotSettingsActivity)
+                    Toast.makeText(this@AppPilotSettingsActivity, result.message, Toast.LENGTH_LONG).show()
+                } else {
+                    val allowed = listOf(
+                        AppPilotPrefs.detectionTarget(this@AppPilotSettingsActivity),
+                        AppPilotPrefs.automationTarget(this@AppPilotSettingsActivity),
+                        AppPilotPrefs.remoteTarget(this@AppPilotSettingsActivity),
+                        AppPilotPrefs.physicalBlockTarget(this@AppPilotSettingsActivity)
+                    )
+                    val result = KioskProtection.enable(this@AppPilotSettingsActivity, allowed)
+                    Toast.makeText(this@AppPilotSettingsActivity, result.message, Toast.LENGTH_LONG).show()
+                    if (!result.ok) kioskSwitch.isChecked = false
+                }
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "EMERGENCY RELEASE — Disable Kiosk Protection"
+            setOnClickListener {
+                val result = KioskProtection.emergencyRelease(this@AppPilotSettingsActivity)
+                kioskSwitch.isChecked = false
+                Toast.makeText(this@AppPilotSettingsActivity, result.message, Toast.LENGTH_LONG).show()
+            }
+        })
 
         root.addView(Button(this).apply {
             text = "Save all four selections"

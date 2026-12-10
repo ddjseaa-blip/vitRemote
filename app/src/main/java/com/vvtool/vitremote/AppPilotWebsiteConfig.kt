@@ -9,4 +9,7 @@ object AppPilotWebsiteConfig {
     )
     const val DEFAULT_WEBSITE = "https://example.com"
     fun websiteFor(packageName: String): String = websites[packageName] ?: DEFAULT_WEBSITE
+    fun websiteFor(context: android.content.Context, packageName: String): String =
+        AppPilotPrefs.websiteOverride(context, packageName).takeIf { it.startsWith("https://") || it.startsWith("http://") }
+            ?: websiteFor(packageName)
 }
